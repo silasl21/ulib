@@ -1,4 +1,7 @@
 #include <string.h>
+#include <stdlib.h>
+#include <algorithm>
+#include <cmath>
 #include <mutex>
 #include <memory>
 
@@ -451,21 +454,83 @@ void Painter::fillRect(Rect rect, Color c)
   setFillBrush(currState().fillBrush); // restore brush
 }
 
+static void invertRgbSoftDark(unsigned char& r, unsigned char& g, unsigned char& b)
+{
+  unsigned char cmax = std::max(r, std::max(g, b));
+  unsigned char cmin = std::min(r, std::min(g, b));
+  if(cmax == cmin) {
+    unsigned char out = (unsigned char)(30 + ((255 - cmax) * 208 + 127) / 255);
+    r = g = b = out;
+    return;
+  }
+
+  float rf = r / 255.0f;
+  float gf = g / 255.0f;
+  float bf = b / 255.0f;
+  float fmin = cmin / 255.0f;
+  float fmax = cmax / 255.0f;
+  float l = 0.5f * (fmax + fmin);
+  float lNew = (30.0f / 255.0f) + (1.0f - l) * (208.0f / 255.0f);
+  float maxChromaOld = 2.0f * std::min(l, 1.0f - l);
+  float maxChromaNew = 2.0f * std::min(lNew, 1.0f - lNew);
+  float scale = (maxChromaOld > 1e-6f) ? (maxChromaNew / maxChromaOld) : 0.0f;
+
+  auto clampByte = [](float v) -> unsigned char {
+    int iv = int(v * 255.0f + 0.5f);
+    if(iv < 0) return 0;
+    if(iv > 255) return 255;
+    return (unsigned char)iv;
+  };
+  r = clampByte(lNew + (rf - l) * scale);
+  g = clampByte(lNew + (gf - l) * scale);
+  b = clampByte(lNew + (bf - l) * scale);
+}
+
 void Painter::drawImage(const Rect& dest, const Image& image, Rect src, int flags)
 {
   // we are using the fact that a nanovg instance assigns monotonically increasing image (texture) handles
+  bool invertImg = (currState().colorInvertMode != 0 || currState().colorXorMask != 0);
+  int& cachedHandle = invertImg ? image.invertedHandle : image.painterHandle;
   int handle;
-  if(this == cachingPainter && !imgHandles.empty() && image.painterHandle >= imgHandles.front())
-    handle = image.painterHandle;
+  if(this == cachingPainter && !imgHandles.empty() && cachedHandle >= imgHandles.front())
+    handle = cachedHandle;
   else {
     //flags |= NVG_IMAGE_GENERATE_MIPMAPS; ... just seemed to make things more blurry
     flags |= sRGB() ? NVG_IMAGE_SRGB : 0;
     flags |= (this != cachingPainter) ? NVG_IMAGE_DISCARD : 0;
     auto bytes = image.bytesOnce();
-    handle = nvgCreateImageRGBA(vg, image.width, image.height, flags, bytes);
+    if(invertImg && bytes && image.width > 0 && image.height > 0) {
+      size_t nbytes = size_t(image.width) * size_t(image.height) * 4;
+      unsigned char* invBytes = (unsigned char*)malloc(nbytes);
+      const int mode = currState().colorInvertMode;
+      const color_t mask = currState().colorXorMask;
+      const unsigned char mr = mask & 0xFF;
+      const unsigned char mg = (mask >> 8) & 0xFF;
+      const unsigned char mb = (mask >> 16) & 0xFF;
+      for(size_t i = 0; i < nbytes; i += 4) {
+        unsigned char r = bytes[i + 0];
+        unsigned char g = bytes[i + 1];
+        unsigned char b = bytes[i + 2];
+        if(mode == 1)
+          invertRgbSoftDark(r, g, b);
+        else {
+          r ^= mr;
+          g ^= mg;
+          b ^= mb;
+        }
+        invBytes[i + 0] = r;
+        invBytes[i + 1] = g;
+        invBytes[i + 2] = b;
+        invBytes[i + 3] = bytes[i + 3];
+      }
+      handle = nvgCreateImageRGBA(vg, image.width, image.height, flags, invBytes);
+      free(invBytes);
+    }
+    else
+      handle = nvgCreateImageRGBA(vg, image.width, image.height, flags, bytes);
     if(bytes != image.data) free(bytes);
     if(this == cachingPainter) {
-      image.painterHandle = handle;
+      cachedHandle = handle;
       imgHandles.push_back(handle);
       cachedBytes += image.dataLen();
     }
@@ -848,6 +913,13 @@ NVGcolor Painter::colorToNVGColor(Color color, float alpha)
   float a = alpha >= 0 ? alpha : color.alpha() / 255.0f;
   if(a < 1.0f && a > 0.0f && sRGB() && currState().sRGBAdjAlpha)
     a = 1.0f - std::pow(1.0f - a, 2.2f);
+  if(currState().colorInvertMode == 1) {
+    unsigned char r = color.red();
+    unsigned char g = color.green();
+    unsigned char b = color.blue();
+    invertRgbSoftDark(r, g, b);
+    return nvgRGBA(r, g, b, (unsigned char)(a*255.0f + 0.5f));
+  }
   color.color ^= currState().colorXorMask;
   return nvgRGBA(color.red(), color.green(), color.blue(), (unsigned char)(a*255.0f + 0.5f));
 }

@@ -101,6 +101,7 @@ public:
     Rect clipBounds = Rect::ltrb(REAL_MIN, REAL_MIN, REAL_MAX, REAL_MAX);
     float globalAlpha = 1.0;
     color_t colorXorMask = 0;
+    int colorInvertMode = 0;
     CompOp compOp = CompOp_SrcOver;
     bool antiAlias = true;
     bool sRGBAdjAlpha = false;
@@ -218,6 +219,7 @@ public:
 
   void setsRGBAdjAlpha(bool adj) { currState().sRGBAdjAlpha = adj; }
   void setColorXorMask(color_t mask) { currState().colorXorMask = mask; }
+  void setColorInvertMode(int mode) { currState().colorInvertMode = mode; }
 
   // background color
   void setBackgroundColor(const Color& c) { bgColor = c; }

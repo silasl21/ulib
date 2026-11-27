@@ -36,7 +36,8 @@ Image::Image(int w, int h, Encoding imgfmt) : Image(w, h, NULL, imgfmt)
 
 Image::Image(Image&& other) : width(std::exchange(other.width, 0)), height(std::exchange(other.height, 0)),
     data(std::exchange(other.data, nullptr)), encData(std::move(other.encData)),
-    encoding(other.encoding), painterHandle(std::exchange(other.painterHandle, -1)) {}
+    encoding(other.encoding), painterHandle(std::exchange(other.painterHandle, -1)),
+    invertedHandle(std::exchange(other.invertedHandle, -1)) {}
 
 Image& Image::operator=(Image&& other)
 {
@@ -46,13 +47,14 @@ Image& Image::operator=(Image&& other)
   std::swap(encData, other.encData);
   std::swap(encoding, other.encoding);
   std::swap(painterHandle, other.painterHandle);
+  std::swap(invertedHandle, other.invertedHandle);
   return *this;
 }
 
 // we've switched from vector to plain pointer for data since that's what stb_image's load fns return
 // we can't copy painterHandle ... TODO: could use something like clone_ptr here instead
 Image::Image(const Image& other) : width(other.width), height(other.height), data(NULL),
-   encData(other.encData), encoding(other.encoding), painterHandle(-1)
+   encData(other.encData), encoding(other.encoding), painterHandle(-1), invertedHandle(-1)
 {
   int n = width*height*4;
   if(other.data) {
@@ -86,6 +88,8 @@ void Image::invalidate()
   encData.clear();
   Painter::invalidateImage(painterHandle, dataLen());
   painterHandle = -1;
+  Painter::invalidateImage(invertedHandle, dataLen());
+  invertedHandle = -1;
 }
 
 // use Painter for image transformations

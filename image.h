@@ -16,6 +16,7 @@ public:
   mutable EncodeBuff encData;
   enum Encoding {UNKNOWN=0, PNG=1, JPEG=2} encoding;  // preferred encoding
   mutable int painterHandle;
+  mutable int invertedHandle;
 
   Image(int w, int h, Encoding imgfmt = UNKNOWN);
   Image(Image&& other);
@@ -63,6 +64,6 @@ public:
   static Image fromPixelsNoCopy(int w, int h, unsigned char* d, Encoding imgfmt = UNKNOWN);
 protected:
   Image(int w, int h, unsigned char* d, Encoding imgfmt, EncodeBuff encdata = EncodeBuff())
-      : width(w), height(h), data(d), encData(encdata), encoding(imgfmt), painterHandle(-1) {}
+      : width(w), height(h), data(d), encData(encdata), encoding(imgfmt), painterHandle(-1), invertedHandle(-1) {}
   Image(const Image& other);
 };
